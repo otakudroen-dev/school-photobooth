@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>School Photo Booth — ระบบถ่ายภาพสติ๊กเกอร์ออนไลน์</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Kanit -->
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Boxicons (แทนอิโมจิทั้งระบบ) -->
+  <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet" />
+  <!-- QRCode.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    body { font-family: 'Kanit', sans-serif; }
+    .mirror { transform: scaleX(-1); }
+    @keyframes flashAnim {
+      0% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    .flash-effect { animation: flashAnim 0.45s ease-out forwards; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+
+    /* โหมดสั่งปริ้นให้พอดี 1 หน้า */
+    @media print {
+      html, body {
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: white !important;
+      }
+      body > *:not(#printSheetArea) { display: none !important; }
+      #printSheetArea {
+        display: flex !important;
+        position: static !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: white !important;
+        align-items: center !important;
+        justify-content: center !important;
+        page-break-after: avoid !important;
+        break-after: avoid !important;
+      }
+      @page { margin: 0; size: auto; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-blue-500 selection:text-white">
+
+  <!-- พื้นที่ซ่อนสำหรับจัดหน้ากระดาษปริ้นจริง -->
+  <div id="printSheetArea" class="hidden"></div>
+
+  <!-- เอฟเฟกต์แฟลชหน้าจอ -->
+  <div id="flashOverlay" class="fixed inset-0 bg-white pointer-events-none opacity-0 z-50"></div>
+
+  <!-- Modal แจ้งเตือน / QR / ตั้งค่าพิมพ์ / Admin -->
+  <div id="customModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <h3 id="modalTitle" class="text-lg font-semibold text-white mb-2 flex items-center gap-2"></h3>
+      <div id="modalBody" class="text-sm text-slate-300 mb-5"></div>
+      <div id="modalActions" class="flex flex-wrap justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Header & Navigation -->
+  <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 py-3 flex flex-wrap justify-between items-center gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-cyan-500 flex items-center justify-center text-2xl text-white shadow-lg shadow-blue-500/20">
+        <i class="bx bx-camera"></i>
+      </div>
+      <div>
+        <h1 class="font-bold text-base sm:text-lg tracking-wide text-white leading-tight">SCHOOL PHOTO BOOTH</h1>
+        <p class="text-[11px] text-slate-400">ถ่ายภาพสติ๊กเกอร์ออนไลน์ • จัดเก็บอัตโนมัติบน Google Drive</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 ml-auto">
+      <nav class="flex bg-slate-800 p-1 rounded-xl border border-slate-700">
+        <button id="tabBooth" onclick="switchTab('booth')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 text-white shadow transition flex items-center gap-1.5">
+          <i class="bx bx-camera text-base"></i>
+          <span>ตู้ถ่ายรูป</span>
+        </button>
+        <button id="tabGallery" onclick="switchTab('gallery')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5">
+          <i class="bx bx-images text-base"></i>
+          <span>แกลเลอรี</span>
+          <span id="galleryCountBadge" class="bg-slate-700 text-xs px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+      </nav>
+
+      <button id="btnAdminToggle" onclick="handleAdminToggle()" title="ล็อก/ปลดล็อกเมนูจัดการสำหรับเจ้าหน้าที่" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5 shadow">
+        <i id="adminLockIcon" class="bx bx-lock-alt text-base"></i>
+        <span id="adminLockLabel" class="hidden sm:inline">Admin</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- แถบแจ้งเตือนหากยังไม่ได้ใส่ GAS_API_URL -->
+  <div id="apiConfigWarning" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-300 flex items-center justify-center gap-2">
+    <i class="bx bx-error-circle text-base"></i>
+    <span>ยังไม่ได้ระบุ <b>GAS_API_URL</b> ในไฟล์ index.html (ขณะนี้ทำงานในโหมดออฟไลน์: ถ่ายภาพ ดาวน์โหลด และสั่งปริ้นได้ปกติ แต่ยังไม่บันทึกลง Google Drive)</span>
+  </div>
+
+  <!-- ==================== VIEW 1: ตู้ถ่ายรูป ==================== -->
+  <main id="viewBooth" class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- ฝั่งซ้าย: หน้าจอกล้องและแผงควบคุม (7 คอลัมน์) -->
+    <div class="lg:col-span-7 flex flex-col gap-4">
+
+      <!-- แถบเลือกอุปกรณ์กล้อง (รองรับหลายกล้อง / Webcam / Capture Card) -->
+      <div class="bg-slate-900 p-3 rounded-2xl border border-slate-800 flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-2 text-xs text-slate-300 font-medium">
+          <i class="bx bx-video text-blue-400 text-base"></i>
+          <span>อุปกรณ์กล้อง:</span>
+        </div>
+        <select id="cameraSelect" class="flex-1 min-w-[180px] bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none rounded-xl px-3 py-1.5 text-xs text-slate-200">
+          <option value="">กำลังค้นหาอุปกรณ์กล้อง...</option>
+        </select>
+        <button id="btnRefreshCams" title="ค้นหากล้องใหม่" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-xl text-xs border border-slate-700 transition flex items-center gap-1">
+          <i class="bx bx-refresh text-base"></i>
+          <span class="hidden sm:inline">รีเฟรช</span>
+        </button>
+        <button id="btnMirrorToggle" title="กลับด้านซ้าย-ขวา" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-xl text-xs border border-slate-700 transition flex items-center gap-1">
+          <i class="bx bx-reflect-vertical text-base"></i>
+          <span class="hidden sm:inline">กลับด้าน</span>
+        </button>
+      </div>
+
+      <!-- กรอบแสดงภาพกล้องสด -->
+      <div class="relative bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border border-slate-800 aspect-[4/3] flex items-center justify-center">
+        <video id="video" autoplay playsinline muted class="w-full h-full object-cover mirror"></video>
+
+        <!-- กรณีเปิดกล้องไม่ได้ -->
+        <div id="cameraFallback" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-900/95 p-6 text-center">
+          <div class="w-16 h-16 rounded-2xl bg-slate-800 text-blue-400 flex items-center justify-center text-4xl mb-3">
+            <i class="bx bx-video-off"></i>
+          </div>
+          <p id="cameraErrorTitle" class="text-sm text-slate-200 font-medium mb-1">ไม่พบสัญญาณกล้อง หรือยังไม่ได้อนุญาตให้เข้าถึงกล้อง</p>
+          <p id="cameraErrorDesc" class="text-xs text-slate-400 mb-4 max-w-sm">กรุณากดอนุญาตสิทธิ์กล้องที่เบราว์เซอร์ หรือใช้โหมดจำลองภาพถ่ายเพื่อทดสอบระบบได้ทันที</p>
+          <div class="flex flex-wrap justify-center gap-2">
+            <button onclick="startCamera()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-4 py-2 rounded-xl transition flex items-center gap-1.5">
+              <i class="bx bx-video text-base"></i>
+              <span>ลองเปิดกล้องอีกครั้ง</span>
+            </button>
+            <button onclick="enableDemoMode()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2 rounded-xl transition flex items-center gap-1.5">
+              <i class="bx bx-sparkles text-base"></i>
+              <span>ใช้โหมดจำลองภาพทดสอบ</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- ตัวเลขนับถอยหลังโปร่งใส -->
+        <div id="countdownDisplay" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span id="countdownNumber" class="text-8xl sm:text-9xl font-bold text-white/95 drop-shadow-[0_4px_16px_rgba(0,0,0,0.95)]" style="-webkit-text-stroke: 3px rgba(15, 23, 42, 0.65);">3</span>
+        </div>
+
+        <!-- ป้ายสถานะช็อต -->
+        <div id="shotBadge" class="hidden absolute top-4 left-4 bg-rose-600 text-white text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-full shadow-lg animate-pulse flex items-center gap-1.5">
+          <i class="bx bxs-circle text-[10px]"></i>
+          <span id="shotBadgeText">กำลังถ่ายช็อตที่ 1 / 3</span>
+        </div>
+
+        <!-- ปุ่มสลับกล้องหน้า/หลัง (สำหรับมือถือ/แท็บเล็ต) -->
+        <button id="btnSwitchCam" title="สลับกล้องหน้า/หลัง" class="absolute top-4 right-4 bg-slate-900/75 hover:bg-slate-800 text-white w-10 h-10 rounded-full backdrop-blur-md border border-slate-700 transition shadow-lg flex items-center justify-center text-xl">
+          <i class="bx bx-sync"></i>
+        </button>
+      </div>
+
+      <!-- ปุ่มกดถ่ายภาพ + เลือกเวลานับถอยหลัง -->
+      <div class="flex gap-2">
+        <select id="countdownSeconds" class="bg-slate-900 border border-slate-700 rounded-2xl px-3 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500">
+          <option value="3" selected>นับ 3 วิ</option>
+          <option value="5">นับ 5 วิ</option>
+          <option value="1">นับ 1 วิ</option>
+        </select>
+        <button id="btnStart" class="flex-1 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-500 hover:opacity-95 active:scale-[0.99] font-semibold text-base sm:text-lg shadow-xl shadow-blue-500/25 transition flex items-center justify-center gap-2.5 border border-white/10">
+          <i class="bx bxs-camera text-2xl"></i>
+          <span>เริ่มถ่ายภาพ (3 ช็อตต่อเนื่อง)</span>
+        </button>
+      </div>
+
+      <!-- 1. แถบเลือกฟิลเตอร์สีภาพ -->
+      <div class="bg-slate-900 p-3.5 rounded-2xl border border-slate-800">
+        <p class="text-xs text-slate-400 mb-2 font-medium flex items-center gap-1.5">
+          <i class="bx bx-color-fill text-blue-400 text-base"></i>
+          <span>โทนสี / ฟิลเตอร์ภาพถ่าย:</span>
+        </p>
+        <div class="grid grid-cols-4 gap-2" id="filterButtons">
+          <button data-filter="none" class="filter-btn bg-blue-600 text-white py-2 px-2 rounded-xl text-xs font-medium transition">ปกติ</button>
+          <button data-filter="brightness(1.12) contrast(1.08) saturate(1.25)" class="filter-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition">สดใส</button>
+          <button data-filter="sepia(0.35) contrast(1.1) brightness(1.05)" class="filter-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition">วินเทจ</button>
+          <button data-filter="grayscale(1) contrast(1.2)" class="filter-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition">ขาวดำ</button>
+        </div>
+      </div>
+
+      <!-- 2. แผงตกแต่งกรอบภาพ -->
+      <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 flex flex-col gap-3.5">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+              <i class="bx bx-palette text-cyan-400 text-base"></i>
+              <span>เลือกสีพื้นหลังกรอบภาพ:</span>
+            </p>
+            <span id="selectedColorLabel" class="text-[11px] text-slate-400">สีขาวคลาสสิก</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2" id="colorSwatches">
+            <button type="button" data-color="#ffffff" data-name="สีขาวคลาสสิก" class="color-btn w-7 h-7 rounded-full border-2 border-blue-400 scale-110 shadow transition" style="background-color:#ffffff;" title="สีขาวคลาสสิก"></button>
+            <button type="button" data-color="#0f172a" data-name="สีดำมินิมอล" class="color-btn w-7 h-7 rounded-full border-2 border-slate-600 transition" style="background-color:#0f172a;" title="สีดำมินิมอล"></button>
+            <button type="button" data-color="#fce7f3" data-name="ชมพูพาสเทล" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#fce7f3;" title="ชมพูพาสเทล"></button>
+            <button type="button" data-color="#f43f5e" data-name="แดงโรสสดใส" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#f43f5e;" title="แดงโรสสดใส"></button>
+            <button type="button" data-color="#fef3c7" data-name="ครีมวานิลลา" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#fef3c7;" title="ครีมวานิลลา"></button>
+            <button type="button" data-color="#f59e0b" data-name="เหลืองทองอร่าม" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#f59e0b;" title="เหลืองทองอร่าม"></button>
+            <button type="button" data-color="#dcfce7" data-name="เขียวมิ้นท์ละมุน" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#dcfce7;" title="เขียวมิ้นท์ละมุน"></button>
+            <button type="button" data-color="#10b981" data-name="เขียวมรกต" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#10b981;" title="เขียวมรกต"></button>
+            <button type="button" data-color="#e0f2fe" data-name="ฟ้าเบบี้บลู" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#e0f2fe;" title="ฟ้าเบบี้บลู"></button>
+            <button type="button" data-color="#2563eb" data-name="น้ำเงินรอยัลบลู" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#2563eb;" title="น้ำเงินรอยัลบลู"></button>
+            <button type="button" data-color="#f3e8ff" data-name="ม่วงลาเวนเดอร์" class="color-btn w-7 h-7 rounded-full border-2 border-transparent transition" style="background-color:#f3e8ff;" title="ม่วงลาเวนเดอร์"></button>
+
+            <label class="relative w-7 h-7 rounded-full overflow-hidden border-2 border-slate-500 cursor-pointer flex items-center justify-center bg-gradient-to-tr from-pink-500 via-amber-400 to-cyan-400 shadow hover:scale-105 transition" title="เลือกสีอิสระ">
+              <input type="color" id="customColorPicker" value="#ffffff" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
+              <i class="bx bx-plus text-xs font-bold text-slate-950"></i>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <p class="text-xs text-slate-400 mb-2 font-medium flex items-center gap-1.5">
+            <i class="bx bx-shape-polygon text-pink-400 text-base"></i>
+            <span>ลวดลายตกแต่งบนกรอบ:</span>
+          </p>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2" id="patternButtons">
+            <button type="button" data-pattern="none" class="pattern-btn bg-blue-600 text-white py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bx-square"></i> เรียบหรู</button>
+            <button type="button" data-pattern="dots" class="pattern-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bx-dots-horizontal-rounded"></i> ลายจุด</button>
+            <button type="button" data-pattern="hearts" class="pattern-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bxs-heart"></i> หัวใจ</button>
+            <button type="button" data-pattern="stars" class="pattern-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bxs-star"></i> ดาววิ้ง</button>
+            <button type="button" data-pattern="grid" class="pattern-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bx-grid-alt"></i> ตาราง</button>
+            <button type="button" data-pattern="vintage" class="pattern-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-2 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1"><i class="bx bx-film"></i> ฟิล์ม</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. กล่องแก้ไขข้อความบนกรอบภาพ (แสดงเฉพาะ Admin) -->
+      <div id="adminFrameTextBox" class="hidden bg-slate-900 p-3.5 rounded-2xl border border-amber-500/40 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs text-amber-300 font-medium flex items-center gap-1.5">
+            <i class="bx bx-lock-open-alt text-base"></i>
+            <span>[Admin] ข้อความบนกรอบภาพ (เปลี่ยนได้ตามกิจกรรม):</span>
+          </p>
+          <button id="btnResetText" class="text-[11px] text-blue-400 hover:text-blue-300 transition">คืนค่าเริ่มต้น</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="inputFrameTitle" class="block text-[11px] text-slate-500 mb-1">บรรทัดหลัก (ชื่อโรงเรียน / หน่วยงาน)</label>
+            <input type="text" id="inputFrameTitle" value="โรงเรียนบ้านเจดีย์โคะ" class="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none rounded-xl px-3 py-2 text-xs text-white transition" />
+          </div>
+          <div>
+            <label for="inputFrameSubtitle" class="block text-[11px] text-slate-500 mb-1">บรรทัดรอง (ชื่องาน / สโลแกน)</label>
+            <input type="text" id="inputFrameSubtitle" value="กิจกรรมโรงเรียน • ประจำปีการศึกษา 2569" class="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none rounded-xl px-3 py-2 text-xs text-white transition" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ฝั่งขวา: พรีวิว Photo Strip (5 คอลัมน์) -->
+    <div class="lg:col-span-5 bg-slate-900 rounded-2xl p-5 border border-slate-800 flex flex-col items-center shadow-xl sticky top-20">
+      <div class="w-full flex items-center justify-between mb-3">
+        <h2 class="text-sm font-medium text-slate-300 flex items-center gap-1.5">
+          <i class="bx bx-photo-album text-blue-400 text-base"></i>
+          <span>ตัวอย่างแผ่นภาพ (Photo Strip)</span>
+        </h2>
+        <span id="uploadStatus" class="text-xs text-slate-400">พร้อมถ่ายภาพ</span>
+      </div>
+
+      <div class="bg-slate-950/90 p-4 rounded-xl border border-slate-800 flex justify-center w-full">
+        <canvas id="stripCanvas" class="max-h-[450px] w-auto rounded-lg shadow-2xl"></canvas>
+      </div>
+
+      <div id="actionPanel" class="hidden w-full mt-4 flex flex-col gap-2">
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnDownload" class="bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm transition flex items-center justify-center gap-1.5 shadow-lg">
+            <i class="bx bx-download text-base"></i>
+            <span>บันทึกลงเครื่อง</span>
+          </button>
+          <button id="btnShowQR" class="bg-sky-600 hover:bg-sky-500 text-white py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm transition flex items-center justify-center gap-1.5 shadow-lg">
+            <i class="bx bx-qr text-base"></i>
+            <span>สร้าง QR โหลดรูป</span>
+          </button>
+        </div>
+        <button id="btnPrintCurrent" class="hidden w-full bg-amber-500 hover:bg-amber-400 text-slate-950 py-2.5 px-4 rounded-xl font-semibold text-sm transition flex items-center justify-center gap-2 shadow-lg">
+          <i class="bx bx-printer text-lg"></i>
+          <span>[Admin] สั่งปริ้นภาพนี้ (A4 / 4x6)</span>
+        </button>
+        <button id="btnReset" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 py-2 rounded-xl text-xs transition border border-slate-700 flex items-center justify-center gap-1.5">
+          <i class="bx bx-reset text-base"></i>
+          <span>ล้างภาพ / ถ่ายใหม่</span>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== VIEW 2: แกลเลอรีสด & สถานีสั่งปริ้น ==================== -->
+  <section id="viewGallery" class="hidden flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 pb-24">
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-6 bg-slate-900 p-4 rounded-2xl border border-slate-800">
+      <div>
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>LIVE PHOTO GALLERY (แกลเลอรีภาพถ่ายสด)</span>
+        </h2>
+        <div class="flex flex-wrap items-center gap-2 mt-1">
+          <p id="gallerySubtitle" class="text-xs text-slate-400">คลิกที่ภาพเพื่อดูขยายหรือสแกน QR Code ดาวน์โหลดลงมือถือ</p>
+          <span id="storageBadge" class="hidden text-[11px] bg-slate-800 text-amber-300 border border-slate-700 px-2 py-0.5 rounded-md flex items-center gap-1">
+            <i class="bx bx-hdd"></i>
+            <span id="storageBadgeText">พื้นที่ใช้ไป: 0 MB</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <div id="adminGalleryControls" class="hidden flex flex-wrap gap-2">
+          <button id="btnToggleSelectMode" onclick="togglePrintSelectMode()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow">
+            <i class="bx bx-printer text-base"></i>
+            <span>โหมดเลือกภาพสั่งปริ้น</span>
+          </button>
+          <button onclick="promptClearAllPhotos()" class="bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800/80 px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1">
+            <i class="bx bx-trash text-base"></i>
+            <span>ล้างภาพทั้งหมด</span>
+          </button>
+        </div>
+
+        <button onclick="fetchGalleryFromServer(true)" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1">
+          <i class="bx bx-refresh text-base"></i>
+          <span>รีเฟรช</span>
+        </button>
+        <button onclick="switchTab('booth')" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+          <i class="bx bx-camera text-base"></i>
+          <span>กลับไปถ่ายรูป</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="printModeBanner" class="hidden mb-5 bg-amber-500/15 border border-amber-500/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <i class="bx bx-printer text-2xl text-amber-400"></i>
+        <div>
+          <p class="text-sm font-medium text-amber-300">กำลังอยู่ในโหมดเลือกภาพเพื่อสั่งปริ้น (เลือกได้สูงสุด 4 ภาพต่อแผ่น)</p>
+          <p class="text-xs text-slate-300">คลิกที่ภาพด้านล่างเพื่อเลือกภาพที่ต้องการ แล้วกดปุ่ม "จัดหน้าและสั่งปริ้น" ที่แถบด้านล่าง</p>
+        </div>
+      </div>
+      <button onclick="clearSelectedForPrint()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700">
+        ล้างรายการที่เลือก
+      </button>
+    </div>
+
+    <div id="galleryGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5"></div>
+
+    <div id="emptyGalleryState" class="text-center py-20 bg-slate-900/50 rounded-2xl border border-dashed border-slate-800">
+      <div class="w-16 h-16 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center text-4xl mx-auto mb-3">
+        <i class="bx bx-images"></i>
+      </div>
+      <p class="text-slate-300 font-medium">ยังไม่มีภาพถ่ายในแกลเลอรี</p>
+      <p class="text-xs text-slate-500 mt-1 mb-4">ลองกลับไปที่แท็บ "ตู้ถ่ายรูป" แล้วกดถ่ายภาพแรกได้เลยครับ</p>
+      <button onclick="switchTab('booth')" class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition inline-flex items-center gap-1.5">
+        <i class="bx bx-camera text-base"></i>
+        <span>ไปถ่ายภาพเลย</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- แถบลอยด้านล่างสำหรับสั่งปริ้น -->
+  <div id="floatingPrintBar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur-md border border-amber-500/60 shadow-2xl rounded-2xl px-4 py-3 flex flex-wrap items-center gap-4 max-w-xl w-[94%]">
+    <div class="flex-1 min-w-[160px]">
+      <p class="text-xs text-slate-400">เลือกภาพสำหรับปริ้นแล้ว:</p>
+      <p class="text-sm font-bold text-amber-400"><span id="selectedPrintCount">0</span> / 4 ภาพ</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="clearSelectedForPrint()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">ยกเลิก</button>
+      <button onclick="openPrintSetupModal()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition shadow-lg flex items-center gap-1.5">
+        <i class="bx bx-printer text-base"></i>
+        <span>จัดหน้า & สั่งปริ้นเลย</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* ==========================================================================
+     * การตั้งค่าเชื่อมต่อ Google Apps Script API (นำ URL หลัง Deploy มาวางตรงนี้)
+     * ========================================================================== */
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbx3LXrVYptXQOirX4Ij7Ue2aWBdmRdBOOowB_PjMcSVshEyrE8ANHyfDG_TdKfxrDPShw/exec';
+
+    const DEFAULT_TITLE = 'โรงเรียนบ้านเจดีย์โคะ';
+    const DEFAULT_SUBTITLE = 'กิจกรรมโรงเรียน • ประจำปีการศึกษา 2569';
+
+    // ==================== ตัวแปรหลัก ====================
+    const video = document.getElementById('video');
+    const cameraSelect = document.getElementById('cameraSelect');
+    const cameraFallback = document.getElementById('cameraFallback');
+    const stripCanvas = document.getElementById('stripCanvas');
+    const stripCtx = stripCanvas.getContext('2d');
+
+    const btnStart = document.getElementById('btnStart');
+    const btnSwitchCam = document.getElementById('btnSwitchCam');
+    const btnRefreshCams = document.getElementById('btnRefreshCams');
+    const btnMirrorToggle = document.getElementById('btnMirrorToggle');
+    const btnDownload = document.getElementById('btnDownload');
+    const btnShowQR = document.getElementById('btnShowQR');
+    const btnPrintCurrent = document.getElementById('btnPrintCurrent');
+    const btnReset = document.getElementById('btnReset');
+    const actionPanel = document.getElementById('actionPanel');
+    const countdownDisplay = document.getElementById('countdownDisplay');
+    const countdownNumber = document.getElementById('countdownNumber');
+    const shotBadge = document.getElementById('shotBadge');
+    const shotBadgeText = document.getElementById('shotBadgeText');
+    const flashOverlay = document.getElementById('flashOverlay');
+    const uploadStatus = document.getElementById('uploadStatus');
+
+    const inputFrameTitle = document.getElementById('inputFrameTitle');
+    const inputFrameSubtitle = document.getElementById('inputFrameSubtitle');
+    const btnResetText = document.getElementById('btnResetText');
+    const customColorPicker = document.getElementById('customColorPicker');
+    const selectedColorLabel = document.getElementById('selectedColorLabel');
+
+    let currentStream = null;
+    let selectedDeviceId = '';
+    let facingMode = 'user';
+    let isMirrored = true;
+    let isDemoMode = false;
+    let currentFilter = 'none';
+    let currentFilterName = 'ปกติ';
+    let currentFrameColor = '#ffffff';
+    let currentPattern = 'none';
+
+    let capturedShotsData = [null, null, null];
+    let lastUploadedUrl = '';
+    let serverPhotosCache = [];
+    let lastPhotoSignature = '';
+
+    let isPrintSelectMode = false;
+    let selectedPrintUrls = [];
+
+    let isAdminUnlocked = sessionStorage.getItem('pb_admin_unlocked') === '1';
+    let savedAdminPin = sessionStorage.getItem('pb_admin_pin') || '';
+
+    const STRIP_W = 600;
+    const STRIP_H = 1520;
+    stripCanvas.width = STRIP_W;
+    stripCanvas.height = STRIP_H;
+
+    function isApiConfigured() {
+      return GAS_API_URL && GAS_API_URL.startsWith('https://script.google.com/');
+    }
+
+    async function callGasPost(payload) {
+      const response = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return await response.json();
+    }
+
+    /* ==========================================================================
+     * ระบบสี ลวดลายเวกเตอร์ และการวาด Photo Strip บน Canvas
+     * ========================================================================== */
+    function isColorDark(hexColor) {
+      const hex = hexColor.replace('#', '');
+      const r = parseInt(hex.substr(0, 2), 16);
+      const g = parseInt(hex.substr(2, 2), 16);
+      const b = parseInt(hex.substr(4, 2), 16);
+      return ((r * 299) + (g * 587) + (b * 114)) / 1000 < 140;
+    }
+
+    function loadSavedFrameText() {
+      const savedTitle = localStorage.getItem('pb_frame_title');
+      const savedSubtitle = localStorage.getItem('pb_frame_subtitle');
+      if (savedTitle !== null) inputFrameTitle.value = savedTitle;
+      if (savedSubtitle !== null) inputFrameSubtitle.value = savedSubtitle;
+    }
+
+    inputFrameTitle.addEventListener('input', () => {
+      localStorage.setItem('pb_frame_title', inputFrameTitle.value);
+      renderStripCanvas();
+    });
+    inputFrameSubtitle.addEventListener('input', () => {
+      localStorage.setItem('pb_frame_subtitle', inputFrameSubtitle.value);
+      renderStripCanvas();
+    });
+    btnResetText.addEventListener('click', () => {
+      inputFrameTitle.value = DEFAULT_TITLE;
+      inputFrameSubtitle.value = DEFAULT_SUBTITLE;
+      localStorage.setItem('pb_frame_title', DEFAULT_TITLE);
+      localStorage.setItem('pb_frame_subtitle', DEFAULT_SUBTITLE);
+      renderStripCanvas();
+    });
+
+    document.querySelectorAll('.color-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.color-btn').forEach(b => {
+          b.classList.remove('border-blue-400', 'scale-110');
+          b.classList.add('border-transparent');
+        });
+        btn.classList.remove('border-transparent');
+        btn.classList.add('border-blue-400', 'scale-110');
+        currentFrameColor = btn.dataset.color;
+        selectedColorLabel.textContent = btn.dataset.name;
+        customColorPicker.value = currentFrameColor;
+        renderStripCanvas();
+      });
+    });
+
+    customColorPicker.addEventListener('input', (e) => {
+      document.querySelectorAll('.color-btn').forEach(b => {
+        b.classList.remove('border-blue-400', 'scale-110');
+        b.classList.add('border-transparent');
+      });
+      currentFrameColor = e.target.value;
+      selectedColorLabel.textContent = `สีที่เลือกเอง (${currentFrameColor.toUpperCase()})`;
+      renderStripCanvas();
+    });
+
+    document.querySelectorAll('.pattern-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pattern-btn').forEach(b => {
+          b.classList.remove('bg-blue-600', 'text-white');
+          b.classList.add('bg-slate-800', 'text-slate-300');
+        });
+        btn.classList.remove('bg-slate-800', 'text-slate-300');
+        btn.classList.add('bg-blue-600', 'text-white');
+        currentPattern = btn.dataset.pattern;
+        renderStripCanvas();
+      });
+    });
+
+    function drawVectorHeart(ctx, cx, cy, size, color) {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      const topCurveHeight = size * 0.3;
+      ctx.moveTo(cx, cy + topCurveHeight);
+      ctx.bezierCurveTo(cx, cy, cx - size / 2, cy, cx - size / 2, cy + topCurveHeight);
+      ctx.bezierCurveTo(cx - size / 2, cy + (size + topCurveHeight) / 2, cx, cy + (size + topCurveHeight) / 1.25, cx, cy + size);
+      ctx.bezierCurveTo(cx, cy + (size + topCurveHeight) / 1.25, cx + size / 2, cy + (size + topCurveHeight) / 2, cx + size / 2, cy + topCurveHeight);
+      ctx.bezierCurveTo(cx + size / 2, cy, cx, cy, cx, cy + topCurveHeight);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawVectorStar(ctx, cx, cy, outerR, innerR, color) {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = (i % 2 === 0) ? outerR : innerR;
+        const angle = (Math.PI / 5) * i - Math.PI / 2;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCutePattern(ctx, pattern, isDarkBg) {
+      if (pattern === 'none') return;
+      ctx.save();
+
+      if (pattern === 'dots') {
+        ctx.fillStyle = isDarkBg ? 'rgba(255, 255, 255, 0.14)' : 'rgba(37, 99, 235, 0.16)';
+        const step = 42;
+        for (let x = 20; x < STRIP_W; x += step) {
+          for (let y = 20; y < STRIP_H; y += step) {
+            const offsetX = (Math.floor(y / step) % 2 === 0) ? 0 : step / 2;
+            ctx.beginPath();
+            ctx.arc(x + offsetX, y, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else if (pattern === 'grid') {
+        ctx.strokeStyle = isDarkBg ? 'rgba(255, 255, 255, 0.1)' : 'rgba(37, 99, 235, 0.14)';
+        ctx.lineWidth = 1.5;
+        for (let x = 0; x <= STRIP_W; x += 30) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, STRIP_H); ctx.stroke();
+        }
+        for (let y = 0; y <= STRIP_H; y += 30) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(STRIP_W, y); ctx.stroke();
+        }
+      } else if (pattern === 'hearts') {
+        const pts = [
+          [22, 18], [578, 18], [22, 434], [578, 434], [22, 854], [578, 854],
+          [22, 1274], [578, 1274], [54, 1340], [546, 1340], [44, 1458], [556, 1458],
+          [300, 12], [300, 434], [300, 854], [300, 1274]
+        ];
+        pts.forEach(([x, y], i) => {
+          const color = i % 2 === 0 ? (isDarkBg ? '#f472b6' : '#ec4899') : (isDarkBg ? '#fb7185' : '#f43f5e');
+          drawVectorHeart(ctx, x, y, 22, color);
+        });
+      } else if (pattern === 'stars') {
+        const pts = [
+          [22, 26], [578, 26], [22, 444], [578, 444], [22, 864], [578, 864],
+          [22, 1284], [578, 1284], [54, 1350], [546, 1350], [44, 1468], [556, 1468],
+          [300, 22], [300, 444], [300, 864], [300, 1284]
+        ];
+        pts.forEach(([x, y], i) => {
+          const color = i % 2 === 0 ? '#f59e0b' : (isDarkBg ? '#38bdf8' : '#2563eb');
+          drawVectorStar(ctx, x, y, 12, 5, color);
+        });
+      } else if (pattern === 'vintage') {
+        ctx.fillStyle = isDarkBg ? 'rgba(255, 255, 255, 0.85)' : 'rgba(15, 23, 42, 0.85)';
+        for (let y = 25; y < STRIP_H - 20; y += 45) {
+          drawRoundedRectPath(ctx, 10, y, 16, 24, 4); ctx.fill();
+          drawRoundedRectPath(ctx, STRIP_W - 26, y, 16, 24, 4); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    function drawFittedText(ctx, text, centerX, y, maxWidth, initialSize, weight, color) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      let fontSize = initialSize;
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      let textWidth = 0;
+      while (fontSize >= 12) {
+        ctx.font = `${weight} ${fontSize}px 'Kanit', sans-serif`;
+        textWidth = ctx.measureText(text).width;
+        if (textWidth <= maxWidth) break;
+        fontSize -= 1;
+      }
+      ctx.fillText(text, centerX - (textWidth / 2), y);
+      ctx.restore();
+    }
+
+    function renderStripCanvas() {
+      const darkBg = isColorDark(currentFrameColor);
+      stripCtx.fillStyle = currentFrameColor;
+      stripCtx.fillRect(0, 0, STRIP_W, STRIP_H);
+
+      drawCutePattern(stripCtx, currentPattern, darkBg);
+
+      const titleColor = darkBg ? '#f8fafc' : '#0f172a';
+      const subColor   = darkBg ? '#fbbf24' : '#2563eb';
+      const dateColor  = darkBg ? '#94a3b8' : '#64748b';
+      const slotBg     = darkBg ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.06)';
+
+      const padding = 42;
+      const photoW = STRIP_W - (padding * 2);
+      const photoH = 387;
+      const gap = 32;
+
+      for (let i = 0; i < 3; i++) {
+        const y = padding + i * (photoH + gap);
+        stripCtx.save();
+        drawRoundedRectPath(stripCtx, padding, y, photoW, photoH, 16);
+        stripCtx.clip();
+
+        if (capturedShotsData[i]) {
+          stripCtx.drawImage(capturedShotsData[i], padding, y, photoW, photoH);
+        } else {
+          stripCtx.fillStyle = slotBg;
+          stripCtx.fillRect(padding, y, photoW, photoH);
+          stripCtx.fillStyle = dateColor;
+          stripCtx.font = "500 24px 'Kanit', sans-serif";
+          stripCtx.textAlign = 'center';
+          stripCtx.textBaseline = 'middle';
+          stripCtx.fillText(`ช็อตที่ ${i + 1}`, STRIP_W / 2, y + (photoH / 2));
+        }
+        stripCtx.restore();
+
+        stripCtx.save();
+        drawRoundedRectPath(stripCtx, padding, y, photoW, photoH, 16);
+        stripCtx.strokeStyle = darkBg ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.08)';
+        stripCtx.lineWidth = 2;
+        stripCtx.stroke();
+        stripCtx.restore();
+      }
+
+      const titleText = inputFrameTitle.value.trim();
+      const subtitleText = inputFrameSubtitle.value.trim();
+      if (titleText) drawFittedText(stripCtx, titleText, STRIP_W / 2, 1358, STRIP_W - 96, 30, '700', titleColor);
+      if (subtitleText) drawFittedText(stripCtx, subtitleText, STRIP_W / 2, 1405, STRIP_W - 96, 22, '500', subColor);
+
+      const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+      drawFittedText(stripCtx, `ถ่ายเมื่อ ${today}`, STRIP_W / 2, 1452, STRIP_W - 96, 19, '400', dateColor);
+    }
+
+    /* ==========================================================================
+     * Modal & เสียงชัตเตอร์
+     * ========================================================================== */
+    function showModal(titleHtml, bodyHtml, actions = null) {
+      document.getElementById('modalTitle').innerHTML = titleHtml;
+      document.getElementById('modalBody').innerHTML = bodyHtml;
+      const actionsContainer = document.getElementById('modalActions');
+      actionsContainer.innerHTML = '';
+
+      if (actions && actions.length > 0) {
+        actions.forEach(act => {
+          const btn = document.createElement('button');
+          btn.innerHTML = act.text;
+          btn.className = `px-4 py-2 rounded-xl text-xs font-medium transition inline-flex items-center gap-1.5 ${act.class || 'bg-slate-700 text-white'}`;
+          btn.onclick = act.onClick;
+          actionsContainer.appendChild(btn);
+        });
+      } else {
+        const closeBtn = document.createElement('button');
+        closeBtn.textContent = 'ตกลง';
+        closeBtn.className = 'px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition';
+        closeBtn.onclick = closeModal;
+        actionsContainer.appendChild(closeBtn);
+      }
+      document.getElementById('customModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('customModal').classList.add('hidden');
+    }
+
+    function playShutterSound() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(850, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(110, audioCtx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.09);
+      } catch (e) {}
+    }
+
+    /* ==========================================================================
+     * ระบบกล้อง WebRTC + ตัวเลือกอุปกรณ์กล้อง (enumerateDevices)
+     * ========================================================================== */
+    async function populateCameraDevices(activeDeviceId = '') {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        cameraSelect.innerHTML = '';
+
+        if (videoDevices.length === 0) {
+          cameraSelect.innerHTML = '<option value="">ไม่พบอุปกรณ์กล้อง</option>';
+          return;
+        }
+
+        videoDevices.forEach((device, idx) => {
+          const opt = document.createElement('option');
+          opt.value = device.deviceId;
+          opt.textContent = device.label || `กล้องตัวที่ ${idx + 1}`;
+          if (activeDeviceId && device.deviceId === activeDeviceId) opt.selected = true;
+          cameraSelect.appendChild(opt);
+        });
+
+        if (!selectedDeviceId && videoDevices[0]) {
+          selectedDeviceId = videoDevices[0].deviceId;
+        }
+      } catch (e) {}
+    }
+
+    async function startCamera(deviceId = '') {
+      isDemoMode = false;
+      cameraFallback.classList.add('hidden');
+
+      if (!window.isSecureContext) {
+        showCameraFallback('ต้องเปิดผ่าน HTTPS เท่านั้น', 'เบราว์เซอร์อนุญาตให้เปิดกล้องเฉพาะบนเว็บไซต์ HTTPS (เช่น GitHub Pages) หรือ localhost');
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showCameraFallback('เบราว์เซอร์ไม่รองรับกล้อง', 'กรุณาเปิดด้วย Google Chrome, Microsoft Edge หรือ Safari เวอร์ชันล่าสุด');
+        return;
+      }
+
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+
+      try {
+        const targetId = deviceId || selectedDeviceId;
+        const videoConstraints = targetId
+          ? { deviceId: { exact: targetId }, width: { ideal: 1280 }, height: { ideal: 960 } }
+          : { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 960 } };
+
+        currentStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        video.srcObject = currentStream;
+        video.classList.toggle('mirror', isMirrored);
+
+        const activeTrack = currentStream.getVideoTracks()[0];
+        const activeId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : targetId;
+        selectedDeviceId = activeId || '';
+        await populateCameraDevices(selectedDeviceId);
+      } catch (err) {
+        let title = 'ไม่สามารถเปิดกล้องได้';
+        let desc = err.message || 'กรุณาตรวจสอบการเชื่อมต่อกล้อง';
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+          title = 'ยังไม่ได้รับสิทธิ์เข้าถึงกล้อง';
+          desc = 'กรุณากดไอคอนด้านซ้ายช่อง URL แล้วเลือก "อนุญาต (Allow)" สำหรับกล้อง จากนั้นกดลองเปิดกล้องอีกครั้ง';
+        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+          title = 'ไม่พบอุปกรณ์กล้อง';
+          desc = 'กรุณาตรวจสอบสาย Webcam หรือ Capture Card หรือกดใช้โหมดจำลองภาพทดสอบ';
+        } else if (err.name === 'NotReadableError') {
+          title = 'กล้องกำลังถูกใช้งานโดยโปรแกรมอื่น';
+          desc = 'กรุณาปิดโปรแกรมอื่นที่ใช้กล้องอยู่ (เช่น Zoom, OBS หรือแท็บอื่น) แล้วลองใหม่';
+        }
+        showCameraFallback(title, desc);
+      }
+    }
+
+    function showCameraFallback(title, desc) {
+      document.getElementById('cameraErrorTitle').textContent = title;
+      document.getElementById('cameraErrorDesc').textContent = desc;
+      cameraFallback.classList.remove('hidden');
+    }
+
+    function enableDemoMode() {
+      isDemoMode = true;
+      cameraFallback.classList.add('hidden');
+      showModal(
+        '<i class="bx bx-sparkles text-emerald-400"></i> เปิดโหมดจำลองภาพทดสอบ',
+        'ระบบพร้อมจำลองการถ่ายภาพ 3 ช็อตแล้ว กดปุ่ม <b>"เริ่มถ่ายภาพ"</b> ด้านล่างหน้าจอกล้องเพื่อทดสอบได้เลยครับ'
+      );
+    }
+
+    cameraSelect.addEventListener('change', () => {
+      selectedDeviceId = cameraSelect.value;
+      startCamera(selectedDeviceId);
+    });
+
+    btnRefreshCams.addEventListener('click', () => startCamera(selectedDeviceId));
+
+    btnMirrorToggle.addEventListener('click', () => {
+      isMirrored = !isMirrored;
+      video.classList.toggle('mirror', isMirrored);
+    });
+
+    btnSwitchCam.addEventListener('click', () => {
+      selectedDeviceId = '';
+      facingMode = (facingMode === 'user') ? 'environment' : 'user';
+      isMirrored = (facingMode === 'user');
+      startCamera('');
+    });
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          b.classList.remove('bg-blue-600', 'text-white');
+          b.classList.add('bg-slate-800', 'text-slate-300');
+        });
+        btn.classList.remove('bg-slate-800', 'text-slate-300');
+        btn.classList.add('bg-blue-600', 'text-white');
+        currentFilter = btn.dataset.filter;
+        currentFilterName = btn.textContent.trim();
+        video.style.filter = currentFilter;
+      });
+    });
+
+    /* ==========================================================================
+     * ถ่ายภาพ 3 ช็อตต่อเนื่อง
+     * ========================================================================== */
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+    function captureSingleShot(shotIndex) {
+      flashOverlay.classList.remove('flash-effect');
+      void flashOverlay.offsetWidth;
+      flashOverlay.classList.add('flash-effect');
+      playShutterSound();
+
+      const photoW = 516, photoH = 387;
+      const shotCanvas = document.createElement('canvas');
+      shotCanvas.width = photoW;
+      shotCanvas.height = photoH;
+      const ctx = shotCanvas.getContext('2d');
+
+      ctx.save();
+      ctx.filter = currentFilter;
+
+      if (!isDemoMode && video.readyState >= 2) {
+        const vW = video.videoWidth, vH = video.videoHeight;
+        const targetRatio = photoW / photoH;
+        const videoRatio = vW / vH;
+        let sx = 0, sy = 0, sW = vW, sH = vH;
+
+        if (videoRatio > targetRatio) {
+          sW = vH * targetRatio;
+          sx = (vW - sW) / 2;
+        } else {
+          sH = vW / targetRatio;
+          sy = (vH - sH) / 2;
+        }
+        if (isMirrored) {
+          ctx.translate(photoW, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(video, sx, sy, sW, sH, 0, 0, photoW, photoH);
+      } else {
+        const gradients = [['#2563eb', '#06b6d4'], ['#4f46e5', '#ec4899'], ['#059669', '#34d399']];
+        const grad = ctx.createLinearGradient(0, 0, photoW, photoH);
+        grad.addColorStop(0, gradients[shotIndex][0]);
+        grad.addColorStop(1, gradients[shotIndex][1]);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, photoW, photoH);
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.font = "700 42px 'Kanit', sans-serif";
+        ctx.textAlign = 'center';
+        ctx.fillText(`DEMO SHOT #${shotIndex + 1}`, photoW / 2, photoH / 2 + 14);
+      }
+      ctx.restore();
+
+      capturedShotsData[shotIndex] = shotCanvas;
+      renderStripCanvas();
+    }
+
+    btnStart.addEventListener('click', async () => {
+      btnStart.disabled = true;
+      btnStart.classList.add('opacity-50', 'cursor-not-allowed');
+      actionPanel.classList.add('hidden');
+      capturedShotsData = [null, null, null];
+      lastUploadedUrl = '';
+      renderStripCanvas();
+
+      const waitSec = Number(document.getElementById('countdownSeconds').value) || 3;
+      shotBadge.classList.remove('hidden');
+
+      for (let shot = 0; shot < 3; shot++) {
+        shotBadgeText.textContent = `กำลังถ่ายช็อตที่ ${shot + 1} / 3`;
+        countdownDisplay.classList.remove('hidden');
+
+        for (let count = waitSec; count >= 1; count--) {
+          countdownNumber.textContent = count;
+          await sleep(850);
+        }
+
+        countdownDisplay.classList.add('hidden');
+        captureSingleShot(shot);
+        await sleep(550);
+      }
+
+      shotBadge.classList.add('hidden');
+      actionPanel.classList.remove('hidden');
+      btnStart.disabled = false;
+      btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+
+      uploadPhotoToServer();
+    });
+
+    btnDownload.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `photobooth_${Date.now()}.jpg`;
+      link.href = stripCanvas.toDataURL('image/jpeg', 0.92);
+      link.click();
+    });
+
+    btnPrintCurrent.addEventListener('click', () => {
+      openPrintSetupModal([stripCanvas.toDataURL('image/jpeg', 0.95)]);
+    });
+
+    btnShowQR.addEventListener('click', () => {
+      if (!lastUploadedUrl) {
+        showModal(
+          '<i class="bx bx-time-five text-amber-400"></i> กำลังเตรียมลิงก์รูปภาพ',
+          '<p class="text-slate-300">ระบบกำลังอัปโหลดภาพขึ้น Google Drive หรือยังไม่ได้ตั้งค่า API กรุณารอสักครู่หรือกดปุ่ม <b>"บันทึกลงเครื่อง"</b> ได้เลยครับ</p>'
+        );
+        return;
+      }
+      showModal(
+        '<i class="bx bx-qr text-sky-400"></i> สแกน QR Code เพื่อโหลดรูป',
+        `<div class="flex flex-col items-center">
+          <div id="qrBox" class="p-3 bg-white rounded-xl shadow-inner mb-3"></div>
+          <p class="text-xs text-slate-400 text-center mb-2">ใช้กล้องมือถือสแกนเพื่อเปิดและบันทึกรูปภาพจาก Google Drive ได้ทันที</p>
+          <a href="${lastUploadedUrl}" target="_blank" class="text-xs text-sky-400 hover:underline flex items-center gap-1"><i class="bx bx-link-external"></i> เปิดลิงก์ภาพใน Drive</a>
+        </div>`
+      );
+      setTimeout(() => {
+        const qrBox = document.getElementById('qrBox');
+        if (qrBox) new QRCode(qrBox, { text: lastUploadedUrl, width: 190, height: 190 });
+      }, 50);
+    });
+
+    btnReset.addEventListener('click', () => {
+      capturedShotsData = [null, null, null];
+      lastUploadedUrl = '';
+      renderStripCanvas();
+      actionPanel.classList.add('hidden');
+      uploadStatus.textContent = 'พร้อมถ่ายภาพ';
+      uploadStatus.className = 'text-xs text-slate-400';
+    });
+
+    /* ==========================================================================
+     * ระบบจัดหน้ากระดาษและสั่งปริ้น (Print Engine: A4 / 4x6)
+     * ========================================================================== */
+    function togglePrintSelectMode() {
+      isPrintSelectMode = !isPrintSelectMode;
+      const btn = document.getElementById('btnToggleSelectMode');
+      const banner = document.getElementById('printModeBanner');
+
+      if (isPrintSelectMode) {
+        btn.className = 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow';
+        btn.innerHTML = '<i class="bx bx-check-circle text-base"></i><span>กำลังเลือกภาพสั่งปริ้น</span>';
+        banner.classList.remove('hidden');
+      } else {
+        btn.className = 'bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow';
+        btn.innerHTML = '<i class="bx bx-printer text-base"></i><span>โหมดเลือกภาพสั่งปริ้น</span>';
+        banner.classList.add('hidden');
+        clearSelectedForPrint();
+      }
+      renderGalleryGrid(serverPhotosCache);
+    }
+
+    function toggleSelectPhotoForPrint(imgUrl) {
+      const idx = selectedPrintUrls.indexOf(imgUrl);
+      if (idx > -1) {
+        selectedPrintUrls.splice(idx, 1);
+      } else {
+        if (selectedPrintUrls.length >= 4) {
+          showModal('<i class="bx bx-info-circle text-amber-400"></i> เลือกครบ 4 ภาพแล้ว', 'สามารถเลือกภาพได้สูงสุด <b>4 ภาพต่อ 1 แผ่นกระดาษ</b> ครับ');
+          return;
+        }
+        selectedPrintUrls.push(imgUrl);
+      }
+      updateFloatingPrintBar();
+      renderGalleryGrid(serverPhotosCache);
+    }
+
+    function clearSelectedForPrint() {
+      selectedPrintUrls = [];
+      updateFloatingPrintBar();
+      renderGalleryGrid(serverPhotosCache);
+    }
+
+    function updateFloatingPrintBar() {
+      document.getElementById('selectedPrintCount').textContent = selectedPrintUrls.length;
+      document.getElementById('floatingPrintBar').classList.toggle('hidden', selectedPrintUrls.length === 0);
+    }
+
+    function openPrintSetupModal(overrideUrls = null) {
+      const targetUrls = overrideUrls || selectedPrintUrls;
+      if (targetUrls.length === 0) return;
+
+      const count = targetUrls.length;
+      const maxSetsA4 = Math.floor(4 / count);
+      let a4SetButtonsHtml = '';
+      for (let s = 1; s <= maxSetsA4; s++) {
+        const totalStrips = s * count;
+        const isDefault = (s === maxSetsA4);
+        a4SetButtonsHtml += `
+          <button type="button" data-sets="${s}" onclick="selectA4Sets(${s})" class="a4-set-btn flex-1 py-2 px-2 rounded-lg text-xs font-semibold border transition ${isDefault ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'}">
+            ${count === 1 ? `${s} ใบ` : `${s} ชุด (${totalStrips} ใบ)`}
+          </button>`;
+      }
+
+      showModal(
+        `<i class="bx bx-printer text-amber-400"></i> ตั้งค่าหน้ากระดาษสำหรับปริ้น (${count} ภาพ)`,
+        `<div class="flex flex-col gap-3 text-left">
+          <p class="text-xs text-slate-400">เลือกรูปแบบกระดาษและจำนวนชุดที่ต้องการพิมพ์ใน 1 แผ่น (มีเส้นประตัดแบ่ง):</p>
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-amber-500/60 flex flex-col gap-2.5">
+            <label class="flex items-start gap-3 cursor-pointer">
+              <input type="radio" name="printPaper" value="a4" checked class="mt-1 accent-amber-500" />
+              <div>
+                <p class="text-sm font-semibold text-amber-400">กระดาษ A4 แนวนอน (สูงสุด 4 แถว / แผ่น)</p>
+                <p class="text-[11px] text-slate-400">กำหนดจำนวนที่ต้องการพิมพ์ซ้ำใน 1 แผ่น A4:</p>
+              </div>
+            </label>
+            <div class="pl-6">
+              <input type="hidden" id="selectedA4SetsInput" value="${maxSetsA4}" />
+              <div class="flex gap-1.5">${a4SetButtonsHtml}</div>
+            </div>
+          </div>
+          ${count <= 2 ? `
+          <label class="flex items-start gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer hover:bg-slate-800/70 transition">
+            <input type="radio" name="printPaper" value="4x6" class="mt-1 accent-amber-500" />
+            <div>
+              <p class="text-sm font-semibold text-white">กระดาษโฟโต้ 4x6 นิ้ว (2 แถวคู่กัน / แผ่น)</p>
+              <p class="text-[11px] text-slate-400">${count === 1 ? 'ปริ้นเบิ้ลคู่ 2 ใบ ลงบนกระดาษโฟโต้ 4x6"' : 'วางคู่กัน 2 ภาพ ลงบนกระดาษโฟโต้ 4x6"'}</p>
+            </div>
+          </label>` : ''}
+        </div>`,
+        [
+          { text: 'ยกเลิก', class: 'bg-slate-700 text-slate-200', onClick: closeModal },
+          {
+            text: '<i class="bx bx-printer"></i> สั่งปริ้นทันที',
+            class: 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold',
+            onClick: () => {
+              const paperType = document.querySelector('input[name="printPaper"]:checked')?.value || 'a4';
+              const a4Sets = parseInt(document.getElementById('selectedA4SetsInput')?.value || '1', 10);
+              closeModal();
+              executeBrowserPrint(targetUrls, paperType, a4Sets);
+            }
+          }
+        ]
+      );
+    }
+
+    function selectA4Sets(sets) {
+      const a4Radio = document.querySelector('input[name="printPaper"][value="a4"]');
+      if (a4Radio) a4Radio.checked = true;
+      document.getElementById('selectedA4SetsInput').value = sets;
+      document.querySelectorAll('.a4-set-btn').forEach(btn => {
+        btn.className = parseInt(btn.dataset.sets, 10) === sets
+          ? 'a4-set-btn flex-1 py-2 px-2 rounded-lg text-xs font-semibold border transition bg-amber-500 text-slate-950 border-amber-400'
+          : 'a4-set-btn flex-1 py-2 px-2 rounded-lg text-xs font-semibold border transition bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800';
+      });
+    }
+
+    function executeBrowserPrint(urls, paperType, a4Sets = 1) {
+      const printArea = document.getElementById('printSheetArea');
+      let finalUrls = [];
+      let containerStyle = '';
+      let imgHeight = '';
+
+      if (paperType === 'a4') {
+        for (let i = 0; i < a4Sets; i++) finalUrls.push(...urls);
+        finalUrls = finalUrls.slice(0, 4);
+        containerStyle = 'width: 295mm; height: 206mm; display: flex; justify-content: center; align-items: center; gap: 3mm; background: white; overflow: hidden;';
+        imgHeight = '188mm';
+      } else {
+        finalUrls = urls.length === 1 ? [urls[0], urls[0]] : urls.slice(0, 2);
+        containerStyle = 'width: 150mm; height: 98mm; display: flex; justify-content: center; align-items: center; gap: 3mm; background: white; overflow: hidden;';
+        imgHeight = '92mm';
+      }
+
+      const imgsHtml = finalUrls.map(src => `
+        <div style="border-right: 1px dashed #94a3b8; border-left: 1px dashed #94a3b8; padding: 2.5mm; display: flex; justify-content: center; align-items: center;">
+          <img src="${src}" style="height: ${imgHeight}; width: auto; object-fit: contain;" />
+        </div>`).join('');
+
+      printArea.innerHTML = `<div style="${containerStyle}">${imgsHtml}</div>`;
+      printArea.classList.remove('hidden');
+
+      const imgs = Array.from(printArea.querySelectorAll('img'));
+      Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })))
+        .then(() => {
+          setTimeout(() => {
+            window.print();
+            setTimeout(() => {
+              printArea.classList.add('hidden');
+              printArea.innerHTML = '';
+            }, 500);
+          }, 250);
+        });
+    }
+
+    /* ==========================================================================
+     * เชื่อมต่อ Google Apps Script API (Google Drive + Google Sheets)
+     * ========================================================================== */
+    async function uploadPhotoToServer() {
+      if (!isApiConfigured()) {
+        uploadStatus.textContent = 'โหมดออฟไลน์ (ดาวน์โหลดและปริ้นได้ปกติ)';
+        uploadStatus.className = 'text-xs text-slate-400';
+        return;
+      }
+
+      uploadStatus.textContent = 'กำลังอัปโหลดขึ้น Google Drive...';
+      uploadStatus.className = 'text-xs text-amber-400';
+
+      try {
+        const result = await callGasPost({
+          action: 'upload',
+          image: stripCanvas.toDataURL('image/jpeg', 0.88),
+          filter: currentFilterName
+        });
+
+        if (result.status === 'success') {
+          lastUploadedUrl = result.url;
+          uploadStatus.textContent = 'บันทึกลง Google Drive เรียบร้อยแล้ว';
+          uploadStatus.className = 'text-xs text-emerald-400';
+          fetchGalleryFromServer(true);
+        } else {
+          uploadStatus.textContent = result.message || 'อัปโหลดไม่สำเร็จ';
+          uploadStatus.className = 'text-xs text-rose-400';
+        }
+      } catch (error) {
+        uploadStatus.textContent = 'เชื่อมต่อ API ไม่ได้ (เซฟลงเครื่องได้ปกติ)';
+        uploadStatus.className = 'text-xs text-rose-400';
+      }
+    }
+
+    async function fetchGalleryFromServer(forceUpdate = false) {
+      if (!isApiConfigured()) {
+        document.getElementById('gallerySubtitle').textContent = 'ยังไม่ได้เชื่อมต่อ GAS_API_URL (กรุณาวาง URL ของ Web App ในโค้ด index.html)';
+        return;
+      }
+
+      try {
+        const response = await fetch(`${GAS_API_URL}?action=list&limit=50`);
+        const result = await response.json();
+
+        if (result.status === 'success') {
+          const photos = result.data || [];
+          const signature = photos.map(p => p.id).join(',');
+
+          const storageBadge = document.getElementById('storageBadge');
+          if (result.used_mb !== undefined && isAdminUnlocked) {
+            storageBadge.classList.remove('hidden');
+            document.getElementById('storageBadgeText').textContent = `พื้นที่ใช้ไป: ${result.used_mb} MB (${photos.length} รูป)`;
+          } else {
+            storageBadge.classList.add('hidden');
+          }
+
+          if (!forceUpdate && signature === lastPhotoSignature) return;
+          lastPhotoSignature = signature;
+          serverPhotosCache = photos;
+          renderGalleryGrid(photos);
+        }
+      } catch (error) {
+        document.getElementById('gallerySubtitle').textContent = 'ไม่สามารถดึงข้อมูลจาก Google Sheets ได้ กรุณาตรวจสอบสิทธิ์ Deploy ของ Web App';
+      }
+    }
+
+    function renderGalleryGrid(photos) {
+      document.getElementById('galleryCountBadge').textContent = photos.length;
+      const grid = document.getElementById('galleryGrid');
+      const emptyState = document.getElementById('emptyGalleryState');
+
+      if (photos.length === 0) {
+        grid.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      grid.innerHTML = photos.map(p => {
+        const imgSrc = p.image_url;
+        const timeText = p.created_at ? p.created_at.substring(11, 16) : '';
+        const isSelected = selectedPrintUrls.includes(imgSrc);
+        const selectedIndex = selectedPrintUrls.indexOf(imgSrc) + 1;
+        const clickAction = isPrintSelectMode
+          ? `toggleSelectPhotoForPrint('${imgSrc}')`
+          : `viewServerPhoto('${p.id}')`;
+
+        return `
+          <div onclick="${clickAction}" class="relative group bg-slate-900 rounded-2xl p-2.5 border-2 ${isSelected ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-slate-800 hover:border-blue-500/50'} transition shadow-lg cursor-pointer">
+            ${isPrintSelectMode ? `
+            <div class="absolute top-4 right-4 z-10 w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shadow-lg transition ${isSelected ? 'bg-amber-400 text-slate-950 scale-110' : 'bg-slate-900/80 text-white border border-slate-500'}">
+              ${isSelected ? selectedIndex : '<i class="bx bx-plus"></i>'}
+            </div>` : ''}
+            <div class="overflow-hidden rounded-xl bg-slate-950">
+              <img src="${imgSrc}" alt="Photo Strip" loading="lazy" class="w-full h-auto object-cover group-hover:scale-105 transition duration-300 ${isSelected ? 'opacity-90' : ''}" />
+            </div>
+            <div class="mt-2.5 flex justify-between items-center px-1">
+              <span class="text-[11px] text-slate-400">เวลา ${timeText} น.</span>
+              <span class="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md">${p.filter_used || 'ปกติ'}</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function viewServerPhoto(id) {
+      const photo = serverPhotosCache.find(p => String(p.id) === String(id));
+      if (!photo) return;
+
+      const timeText = photo.created_at ? photo.created_at.substring(11, 16) : '';
+      const downloadUrl = `https://drive.google.com/uc?export=download&id=${photo.file_id}`;
+      const modalButtons = [];
+
+      if (isAdminUnlocked) {
+        modalButtons.push({
+          text: '<i class="bx bx-printer"></i> สั่งปริ้นภาพนี้',
+          class: 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold',
+          onClick: () => openPrintSetupModal([photo.image_url])
+        });
+      }
+
+      modalButtons.push({
+        text: '<i class="bx bx-download"></i> ดาวน์โหลด',
+        class: 'bg-emerald-600 hover:bg-emerald-500 text-white',
+        onClick: () => window.open(downloadUrl, '_blank')
+      });
+
+      if (isAdminUnlocked) {
+        modalButtons.push({
+          text: '<i class="bx bx-trash"></i> ลบ',
+          class: 'bg-rose-600 hover:bg-rose-500 text-white',
+          onClick: () => promptDeleteSinglePhoto(photo.id)
+        });
+      }
+
+      modalButtons.push({ text: 'ปิด', class: 'bg-slate-700 hover:bg-slate-600 text-slate-200', onClick: closeModal });
+
+      showModal(
+        `<i class="bx bx-image text-blue-400"></i> ภาพถ่ายเวลา ${timeText} น.`,
+        `<div class="flex flex-col items-center gap-3">
+          <div class="flex justify-center bg-slate-950 p-3 rounded-xl border border-slate-800 w-full">
+            <img src="${photo.image_url}" class="max-h-[42vh] rounded shadow-lg" />
+          </div>
+          <div class="flex flex-col items-center">
+            <div id="modalQrBox" class="p-2 bg-white rounded-xl"></div>
+            <span class="text-[11px] text-slate-400 mt-1">สแกน QR Code เพื่อเปิดภาพบน Google Drive</span>
+          </div>
+        </div>`,
+        modalButtons
+      );
+
+      setTimeout(() => {
+        const qrEl = document.getElementById('modalQrBox');
+        if (qrEl) new QRCode(qrEl, { text: photo.view_url, width: 115, height: 115 });
+      }, 50);
+    }
+
+    function promptDeleteSinglePhoto(id) {
+      if (!isAdminUnlocked || !savedAdminPin) { handleAdminToggle(); return; }
+      showModal(
+        '<i class="bx bx-trash text-rose-400"></i> ยืนยันการลบรูปภาพ',
+        '<p class="text-xs text-slate-300">ต้องการลบไฟล์รูปภาพนี้ออกจาก Google Drive และชีตใช่หรือไม่?</p>',
+        [
+          { text: 'ยกเลิก', class: 'bg-slate-700 text-slate-200', onClick: closeModal },
+          {
+            text: '<i class="bx bx-trash"></i> ยืนยันลบ',
+            class: 'bg-rose-600 hover:bg-rose-500 text-white',
+            onClick: async () => {
+              try {
+                const result = await callGasPost({ action: 'delete', id: id, pin: savedAdminPin });
+                if (result.status === 'success') {
+                  closeModal();
+                  fetchGalleryFromServer(true);
+                } else {
+                  showModal('แจ้งเตือน', result.message || 'ไม่สามารถลบรูปได้');
+                }
+              } catch (e) {
+                showModal('ผิดพลาด', 'ไม่สามารถเชื่อมต่อ API เพื่อลบข้อมูลได้');
+              }
+            }
+          }
+        ]
+      );
+    }
+
+    function promptClearAllPhotos() {
+      if (!isAdminUnlocked) { handleAdminToggle(); return; }
+      if (serverPhotosCache.length === 0) {
+        showModal('แจ้งเตือน', 'ไม่มีรูปภาพในระบบให้ลบครับ');
+        return;
+      }
+
+      showModal(
+        '<i class="bx bx-error text-rose-400"></i> ล้างภาพถ่ายทั้งหมด',
+        `<p class="text-xs text-rose-300 mb-3">คำเตือน: ระบบจะย้ายไฟล์รูปภาพทั้งหมด (${serverPhotosCache.length} ไฟล์) ไปถังขยะใน Google Drive และล้างรายการในชีต</p>
+         <input type="password" id="clearAllPinInput" value="${savedAdminPin}" placeholder="กรอกรหัสผ่าน Admin เพื่อยืนยัน" class="w-full bg-slate-950 border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white text-center tracking-widest" />`,
+        [
+          { text: 'ยกเลิก', class: 'bg-slate-700 text-slate-200', onClick: closeModal },
+          {
+            text: '<i class="bx bx-trash"></i> ล้างทั้งหมด',
+            class: 'bg-rose-600 hover:bg-rose-500 text-white',
+            onClick: async () => {
+              const pin = document.getElementById('clearAllPinInput').value.trim();
+              try {
+                const result = await callGasPost({ action: 'clear_all', pin: pin });
+                if (result.status === 'success') {
+                  showModal('<i class="bx bx-check-circle text-emerald-400"></i> สำเร็จ', result.message);
+                  fetchGalleryFromServer(true);
+                } else {
+                  showModal('แจ้งเตือน', result.message || 'รหัสผ่านไม่ถูกต้อง');
+                }
+              } catch (e) {
+                showModal('ผิดพลาด', 'ไม่สามารถเชื่อมต่อ API ได้');
+              }
+            }
+          }
+        ]
+      );
+    }
+
+    /* ==========================================================================
+     * ระบบ Admin Mode (ตรวจสอบ PIN ผ่านฝั่งเซิร์ฟเวอร์ Code.gs)
+     * ========================================================================== */
+    function applyAdminUIState() {
+      const btnAdmin = document.getElementById('btnAdminToggle');
+      const lockIcon = document.getElementById('adminLockIcon');
+      const lockLabel = document.getElementById('adminLockLabel');
+      const adminFrameBox = document.getElementById('adminFrameTextBox');
+      const adminGalleryControls = document.getElementById('adminGalleryControls');
+      const storageBadge = document.getElementById('storageBadge');
+
+      if (isAdminUnlocked) {
+        btnAdmin.className = 'px-3 py-2 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1.5 shadow';
+        lockIcon.className = 'bx bx-lock-open-alt text-base';
+        lockLabel.textContent = 'Admin (เปิดอยู่)';
+        adminFrameBox.classList.remove('hidden');
+        btnPrintCurrent.classList.remove('hidden');
+        adminGalleryControls.classList.remove('hidden');
+      } else {
+        btnAdmin.className = 'px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5 shadow';
+        lockIcon.className = 'bx bx-lock-alt text-base';
+        lockLabel.textContent = 'Admin';
+        adminFrameBox.classList.add('hidden');
+        btnPrintCurrent.classList.add('hidden');
+        adminGalleryControls.classList.add('hidden');
+        storageBadge.classList.add('hidden');
+        if (isPrintSelectMode) togglePrintSelectMode();
+      }
+    }
+
+    function handleAdminToggle() {
+      if (isAdminUnlocked) {
+        showModal(
+          '<i class="bx bx-lock-alt text-blue-400"></i> ล็อกโหมดผู้ดูแลระบบ',
+          '<p class="text-xs text-slate-300">ต้องการล็อกเมนูจัดการ (แก้ไขชื่อกรอบ, สั่งปริ้น, ลบรูป) เพื่อเปิดให้ผู้ร่วมงานใช้งานทั่วไปใช่หรือไม่?</p>',
+          [
+            { text: 'ยกเลิก', class: 'bg-slate-700 text-slate-200', onClick: closeModal },
+            {
+              text: '<i class="bx bx-lock-alt"></i> ล็อกเดี๋ยวนี้',
+              class: 'bg-blue-600 hover:bg-blue-500 text-white font-semibold',
+              onClick: () => {
+                isAdminUnlocked = false;
+                savedAdminPin = '';
+                sessionStorage.removeItem('pb_admin_unlocked');
+                sessionStorage.removeItem('pb_admin_pin');
+                applyAdminUIState();
+                closeModal();
+              }
+            }
+          ]
+        );
+        return;
+      }
+
+      showModal(
+        '<i class="bx bx-shield-quarter text-amber-400"></i> ปลดล็อกโหมดผู้ดูแลระบบ',
+        `<p class="text-xs text-slate-400 mb-3">กรอกรหัสผ่านเจ้าหน้าที่เพื่อเปิดเมนูแก้ไขข้อความกรอบภาพ, สั่งปริ้น และจัดการแกลเลอรี</p>
+         <input type="password" id="unlockAdminPinInput" placeholder="กรอกรหัสผ่าน PIN" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none rounded-xl px-3 py-2.5 text-base text-white text-center tracking-widest" />`,
+        [
+          { text: 'ยกเลิก', class: 'bg-slate-700 text-slate-200', onClick: closeModal },
+          {
+            text: '<i class="bx bx-lock-open-alt"></i> ปลดล็อก',
+            class: 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold',
+            onClick: async () => {
+              const pin = document.getElementById('unlockAdminPinInput').value.trim();
+              if (!pin) return;
+
+              if (!isApiConfigured()) {
+                showModal('แจ้งเตือน', 'กรุณาตั้งค่า GAS_API_URL ในไฟล์ index.html เพื่อตรวจสอบรหัสผ่านกับฝั่งเซิร์ฟเวอร์');
+                return;
+              }
+
+              try {
+                const result = await callGasPost({ action: 'verify_admin', pin: pin });
+                if (result.status === 'success') {
+                  isAdminUnlocked = true;
+                  savedAdminPin = pin;
+                  sessionStorage.setItem('pb_admin_unlocked', '1');
+                  sessionStorage.setItem('pb_admin_pin', pin);
+                  applyAdminUIState();
+                  fetchGalleryFromServer(true);
+                  closeModal();
+                } else {
+                  showModal('รหัสผ่านไม่ถูกต้อง', result.message || 'กรุณาลองใหม่อีกครั้ง');
+                }
+              } catch (e) {
+                showModal('ผิดพลาด', 'ไม่สามารถเชื่อมต่อ API เพื่อตรวจสอบรหัสผ่านได้');
+              }
+            }
+          }
+        ]
+      );
+      setTimeout(() => document.getElementById('unlockAdminPinInput')?.focus(), 100);
+    }
+
+    function switchTab(tab) {
+      const isBooth = tab === 'booth';
+      document.getElementById('viewBooth').classList.toggle('hidden', !isBooth);
+      document.getElementById('viewGallery').classList.toggle('hidden', isBooth);
+      document.getElementById('tabBooth').className = isBooth
+        ? 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 text-white shadow transition flex items-center gap-1.5'
+        : 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5';
+      document.getElementById('tabGallery').className = !isBooth
+        ? 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 text-white shadow transition flex items-center gap-1.5'
+        : 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5';
+      if (!isBooth) fetchGalleryFromServer(true);
+    }
+
+    window.onload = function() {
+      if (!isApiConfigured()) {
+        document.getElementById('apiConfigWarning').classList.remove('hidden');
+      }
+      loadSavedFrameText();
+      applyAdminUIState();
+      renderStripCanvas();
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => renderStripCanvas());
+      }
+
+      startCamera();
+      fetchGalleryFromServer(true);
+      setInterval(() => fetchGalleryFromServer(false), 10000);
+    };
+  </script>
+</body>
+</html>
